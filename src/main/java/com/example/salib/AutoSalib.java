@@ -1,5 +1,6 @@
 package com.example.salib;
 
+import meteordevelopment.meteorclient.events.game.GameLeftEvent;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.renderer.ShapeMode;
@@ -15,6 +16,7 @@ import meteordevelopment.meteorclient.utils.player.Rotations;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.meteorclient.utils.world.BlockUtils;
 import meteordevelopment.orbit.EventHandler;
+import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.item.Items;
 import net.minecraft.util.Hand;
@@ -22,6 +24,7 @@ import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.World;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -86,6 +89,8 @@ public class AutoSalib extends Module {
     private int timer;
     private int idleTicks;
     private int lastRemaining;
+    private int doneTicks;
+    private World world;
 
     public AutoSalib() {
         super(Categories.World, "auto-salib", "Membuat salib dari cobblestone secara otomatis.");
@@ -96,10 +101,13 @@ public class AutoSalib extends Module {
         targets.clear();
         timer = 0;
         idleTicks = 0;
+        doneTicks = 0;
+        world = mc.world;
 
         Direction facing = mc.player.getHorizontalFacing();
         Direction right = facing.rotateYClockwise();
-        BlockPos base = mc.player.getBlockPos().offset(facing, distance.get());
+        BlockPos feet = BlockPos.ofFloored(mc.player.getX(), mc.player.getY() + 0.5, mc.player.getZ());
+        BlockPos base = feet.offset(facing, distance.get());
 
         // Tiang, dari bawah ke atas
         for (int y = 0; y < height.get(); y++) {
@@ -122,8 +130,9 @@ public class AutoSalib extends Module {
             }
         }
 
-        if (mc.world.getBlockState(base.down()).isReplaceable()) {
-            error("Tidak ada tanah di bawah salib.");
+        BlockState ground = mc.world.getBlockState(base.down());
+        if (ground.isReplaceable() || BlockUtils.isClickable(ground.getBlock())) {
+            error("Tidak ada tanah biasa di bawah salib.");
             toggle();
             return;
         }
@@ -133,15 +142,25 @@ public class AutoSalib extends Module {
 
     @EventHandler
     private void onTick(TickEvent.Pre event) {
+        // Pindah dimensi: posisi lama sudah tidak berlaku
+        if (mc.world != world) {
+            toggle();
+            return;
+        }
+
         List<Target> remaining = targets.stream()
             .filter(t -> mc.world.getBlockState(t.pos()).isReplaceable())
             .toList();
 
         if (remaining.isEmpty()) {
-            info("Salib selesai.");
-            toggle();
+            // Tunggu 1 detik, karena server bisa membatalkan balok yang sudah tampak terpasang
+            if (++doneTicks >= 20) {
+                info("Salib selesai.");
+                toggle();
+            }
             return;
         }
+        doneTicks = 0;
 
         // Berhenti kalau lama tidak ada kemajuan (ditolak server, terlalu jauh, terhalang)
         if (remaining.size() < lastRemaining) {
@@ -167,7 +186,7 @@ public class AutoSalib extends Module {
 
         for (Target target : remaining) {
             if (place(target, cobble)) {
-                timer = delay.get();
+                timer = delay.get() - 1;
                 return;
             }
         }
@@ -204,6 +223,12 @@ public class AutoSalib extends Module {
         else action.run();
 
         return true;
+    }
+
+    // Jangan lanjut membangun sendiri setelah keluar dan masuk server lagi
+    @EventHandler
+    private void onGameLeft(GameLeftEvent event) {
+        toggle();
     }
 
     @EventHandler
