@@ -65,3 +65,15 @@ tasks {
         options.compilerArgs.add("-Xlint:unchecked")
     }
 }
+
+dependencies {
+    modImplementation("net.fabricmc.fabric-api:fabric-api:0.141.6+1.21.11")
+}
+
+loom {
+    runs {
+        named("client") {
+            vmArg("-Dfabric.client.gametest")
+        }
+    }
+}

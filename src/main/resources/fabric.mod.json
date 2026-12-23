@@ -9,6 +9,9 @@
   ],
   "environment": "client",
   "entrypoints": {
+    "fabric-client-gametest": [
+      "com.example.salib.SalibGameTest"
+    ],
     "meteor": [
       "com.example.salib.SalibAddon"
     ]
