@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "salib-addon",
+  "version": "${version}",
+  "name": "Salib Addon",
+  "description": "Membuat salib dari cobblestone secara otomatis.",
+  "environment": "client",
+  "entrypoints": {
+    "meteor": [
+      "com.example.salib.SalibAddon"
+    ]
+  },
+  "depends": {
+    "java": ">=21",
+    "minecraft": ["${mc_version}"],
+    "meteor-client": "*"
+  }
+}
