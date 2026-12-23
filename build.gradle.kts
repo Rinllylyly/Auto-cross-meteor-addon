@@ -74,6 +74,7 @@ loom {
     runs {
         named("client") {
             vmArg("-Dfabric.client.gametest")
+            vmArg("-Dfabric.client.gametest.disableNetworkSynchronizer=true")
         }
     }
 }

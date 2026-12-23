@@ -21,6 +21,12 @@ public class SalibGameTest implements FabricClientGameTest {
     public void runTest(ClientGameTestContext context) {
         System.out.println("SALIB meteor " + MeteorClient.VERSION + " build " + MeteorClient.BUILD_NUMBER);
 
+        // Ringankan beban: runner CI merender tanpa GPU
+        context.runOnClient(mc -> {
+            mc.options.getViewDistance().setValue(2);
+            mc.options.getSimulationDistance().setValue(5);
+        });
+
         try (TestSingleplayerContext sp = context.worldBuilder().create()) {
             sp.getClientWorld().waitForChunksRender();
             sp.getServer().runCommand("gamemode survival @a");

@@ -15,4 +15,6 @@ jobs:
           distribution: 'temurin'
           java-version: 21
       - run: sudo apt-get update -q && sudo apt-get install -y -q xvfb libgl1-mesa-dri
-      - run: xvfb-run -a -s "-screen 0 1280x720x24" bash ./gradlew runClient --no-daemon
+      - env:
+          LP_NUM_THREADS: "1"
+        run: xvfb-run -a -s "-screen 0 854x480x24" bash ./gradlew runClient --no-daemon
