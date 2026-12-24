@@ -3,11 +3,7 @@
   "id": "salib-addon",
   "version": "${version}",
   "name": "Salib Addon",
-<<<<<<< HEAD
-  "description": "Membuat salib dari cobblestone secara otomatis.",
-=======
   "description": "Membuat deretan salib dari cobblestone secara otomatis.",
->>>>>>> main
   "authors": [
     "Rinllylyly"
   ],

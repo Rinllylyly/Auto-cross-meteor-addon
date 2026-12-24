@@ -25,10 +25,7 @@ import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
-<<<<<<< HEAD
-=======
 import net.minecraft.util.shape.VoxelShape;
->>>>>>> main
 import net.minecraft.world.World;
 
 import java.util.ArrayList;
@@ -136,8 +133,6 @@ public class AutoSalib extends Module {
     private int idleTicks;
     private int doneTicks;
     private int lastRemaining;
-    private int doneTicks;
-    private World world;
 
     private int walkTicks;
     private double bestDistance;
@@ -151,18 +146,6 @@ public class AutoSalib extends Module {
 
     @Override
     public void onActivate() {
-<<<<<<< HEAD
-        targets.clear();
-        timer = 0;
-        idleTicks = 0;
-        doneTicks = 0;
-        world = mc.world;
-
-        Direction facing = mc.player.getHorizontalFacing();
-        Direction right = facing.rotateYClockwise();
-        BlockPos feet = BlockPos.ofFloored(mc.player.getX(), mc.player.getY() + 0.5, mc.player.getZ());
-        BlockPos base = feet.offset(facing, distance.get());
-=======
         world = mc.world;
         facing = mc.player.getHorizontalFacing();
         right = facing.rotateYClockwise();
@@ -194,7 +177,6 @@ public class AutoSalib extends Module {
     /** Siapkan daftar balok untuk salib di posisi {@code base}. */
     private void startCross() {
         targets.clear();
->>>>>>> main
 
         // Tiang, dari bawah ke atas
         for (int y = 0; y < crossHeight; y++) {
@@ -226,13 +208,7 @@ public class AutoSalib extends Module {
 
         BlockState ground = mc.world.getBlockState(base.down());
         if (ground.isReplaceable() || BlockUtils.isClickable(ground.getBlock())) {
-<<<<<<< HEAD
-            error("Tidak ada tanah biasa di bawah salib.");
-            toggle();
-            return;
-=======
             return "Tidak ada tanah biasa di bawah salib.";
->>>>>>> main
         }
 
         return null;
@@ -246,8 +222,6 @@ public class AutoSalib extends Module {
             return;
         }
 
-<<<<<<< HEAD
-=======
         // Jeda selama kamu membuka peti, furnace, dsb.
         if (mc.player.currentScreenHandler != mc.player.playerScreenHandler) {
             releaseKeys();
@@ -259,22 +233,12 @@ public class AutoSalib extends Module {
     }
 
     private void tickBuild() {
->>>>>>> main
         List<Target> remaining = targets.stream()
             .filter(t -> mc.world.getBlockState(t.pos()).isReplaceable())
             .toList();
 
         if (remaining.isEmpty()) {
             // Tunggu 1 detik, karena server bisa membatalkan balok yang sudah tampak terpasang
-<<<<<<< HEAD
-            if (++doneTicks >= 20) {
-                info("Salib selesai.");
-                toggle();
-            }
-            return;
-        }
-        doneTicks = 0;
-=======
             if (++doneTicks >= 20) finishCross();
             return;
         }
@@ -286,7 +250,6 @@ public class AutoSalib extends Module {
             return;
         }
         waitingForCobble = false;
->>>>>>> main
 
         // Berhenti kalau lama tidak ada kemajuan (ditolak server, terlalu jauh, terhalang)
         if (remaining.size() < lastRemaining) {
@@ -351,13 +314,6 @@ public class AutoSalib extends Module {
             return;
         }
 
-<<<<<<< HEAD
-        for (Target target : remaining) {
-            if (place(target, cobble)) {
-                timer = delay.get() - 1;
-                return;
-            }
-=======
         phase = Phase.WALK;
         walkTicks = 0;
         stuckTicks = 0;
@@ -375,7 +331,6 @@ public class AutoSalib extends Module {
                 || ground.isOf(Blocks.SOUL_CAMPFIRE)) return false;
 
             if (!isPassable(feet) || !isPassable(feet.up())) return false;
->>>>>>> main
         }
 
         return true;

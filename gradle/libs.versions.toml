@@ -1,9 +1,5 @@
 [versions]
-<<<<<<< HEAD
-mod-version = "0.1.1"
-=======
 mod-version = "0.2.0"
->>>>>>> main
 
 # Fabric (https://fabricmc.net/develop)
 minecraft = "1.21.11"
