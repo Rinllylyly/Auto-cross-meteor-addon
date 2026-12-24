@@ -1,6 +1,5 @@
 package com.example.salib;
 
-import meteordevelopment.meteorclient.MeteorClient;
 import meteordevelopment.meteorclient.settings.Setting;
 import meteordevelopment.meteorclient.systems.modules.Modules;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -9,6 +8,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import net.minecraft.block.Blocks;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.Vec3d;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,103 +16,245 @@ import java.util.List;
 /** Tes sementara, tidak ikut ke jar rilis. */
 public class SalibGameTest implements FabricClientGameTest {
     private final List<String> failures = new ArrayList<>();
+    private ClientGameTestContext context;
+    private TestSingleplayerContext sp;
+
+    /** Posisi awal satu skenario. */
+    private record Site(BlockPos feet, Direction facing, Direction right) {
+        BlockPos base() { return feet.offset(facing, 2); }
+    }
+
+    private int height = 5, arm = 1;
 
     @Override
-    public void runTest(ClientGameTestContext context) {
-        System.out.println("SALIB meteor " + MeteorClient.VERSION + " build " + MeteorClient.BUILD_NUMBER);
-
-        // Ringankan beban: runner CI merender tanpa GPU
+    public void runTest(ClientGameTestContext ctx) {
+        context = ctx;
         context.runOnClient(mc -> {
             mc.options.getViewDistance().setValue(2);
             mc.options.getSimulationDistance().setValue(5);
         });
 
-        try (TestSingleplayerContext sp = context.worldBuilder().create()) {
+        try (TestSingleplayerContext world = context.worldBuilder().create()) {
+            sp = world;
             sp.getClientWorld().waitForChunksRender();
-            sp.getServer().runCommand("gamemode survival @a");
+            command("gamemode survival @a");
+            command("difficulty peaceful");
             context.waitTicks(20);
 
-            scenario(context, sp, "default", null, 0, 64, 5, 1, 4, true, 7);
-            scenario(context, sp, "besar-delay1", null, 0, 64, 6, 2, 1, true, 10);
-            scenario(context, sp, "tanpa-rotate-slot6", null, 5, 64, 5, 1, 4, false, 7);
-            scenario(context, sp, "jalan-tanah", "dirt_path", 0, 64, 5, 1, 4, true, 7);
-            scenario(context, sp, "farmland", "farmland", 0, 64, 5, 1, 4, true, 7);
-            scenario(context, sp, "slab", "smooth_stone_slab", 0, 64, 5, 1, 4, true, 7);
-            scenario(context, sp, "rumput-tinggi", "grass", 0, 64, 5, 1, 4, true, 7);
-            scenario(context, sp, "cobble-kurang", null, 0, 3, 5, 1, 4, true, 3);
-            scenario(context, sp, "meja-crafting", "crafting_table", 0, 64, 5, 1, 4, true, 0);
+            row("deret-3", 0, 3, 3);
+            row("hadap-barat", 90, 3, 3);
+            row("jarak-1", -90, 1, 2);
 
-            // Keluar dunia saat modul aktif: harus mati sendiri
-            move(context, sp);
-            sp.getServer().runCommand("item replace entity @p hotbar.0 with cobblestone 64");
-            context.waitTicks(10);
-            context.runOnClient(mc -> Modules.get().get(AutoSalib.class).enable());
-            context.waitTicks(2);
+            { // pemain menoleh di tengah jalan
+                Site s = prepare(180);
+                give("hotbar.0", 64);
+                start(3, 3, true);
+                context.waitTicks(8);
+                context.runOnClient(mc -> { mc.player.setYaw(37); mc.player.setPitch(20); });
+                waitInactive(1200);
+                check("menoleh", s, 6, 3, 21);
+            }
+
+            { // lengan 2, tinggi 6
+                height = 6;
+                arm = 2;
+                Site s = prepare(0);
+                give("hotbar.0", 64);
+                start(2, 3, true);
+                waitInactive(1200);
+                check("besar", s, 8, 2, 20);
+                height = 5;
+                arm = 1;
+            }
+
+            { // isi ulang dari inventory, tanpa batas, berhenti di penghalang
+                Site s = prepare(0);
+                setblock(s.base().offset(s.right(), 12), "stone");
+                give("hotbar.0", 4);
+                give("inventory.3", 64);
+                start(0, 3, true);
+                waitInactive(1200);
+                check("isi-ulang-penghalang", s, 6, 2, 14);
+            }
+
+            { // cobblestone habis: tunggu, lalu lanjut sendiri
+                Site s = prepare(0);
+                give("hotbar.0", 10);
+                start(2, 3, true);
+                context.waitTicks(300);
+                int placed = total(s);
+                boolean waiting = active();
+                give("hotbar.0", 64);
+                waitInactive(600);
+                report("tunggu-cobble-sebelum", placed == 10 && waiting, "terpasang=" + placed + " aktif=" + waiting);
+                check("tunggu-cobble-sesudah", s, 6, 2, 14);
+            }
+
+            unsafe("lubang", s -> setblock(s.feet().offset(s.right(), 3).down(), "air"));
+            unsafe("tembok", s -> setblock(s.feet().offset(s.right(), 3), "stone"));
+            unsafe("lava", s -> setblock(s.feet().offset(s.right(), 4).down(), "lava"));
+
+            { // mode jalan manual
+                Site s = prepare(0);
+                give("hotbar.0", 64);
+                start(2, 3, false);
+                context.waitTicks(150);
+                Vec3d before = position();
+                boolean ok = active() && total(s) == 7;
+                context.waitTicks(40);
+                report("manual-menunggu", ok && position().distanceTo(before) < 0.05, "total=" + total(s) + " aktif=" + active());
+                BlockPos next = s.feet().offset(s.right(), 6);
+                command("tp @p " + (next.getX() + 0.5) + " " + next.getY() + " " + (next.getZ() + 0.5));
+                waitInactive(600);
+                check("manual-lanjut", s, 6, 2, 14);
+            }
+
+            { // jalan tanah
+                Site s = prepare(0);
+                command("execute at @p run fill ~-16 ~-1 ~-2 ~4 ~-1 ~6 dirt_path");
+                context.waitTicks(10);
+                give("hotbar.0", 64);
+                start(2, 3, true);
+                waitInactive(1200);
+                check("jalan-tanah", s, 6, 2, 14);
+            }
+
+            { // matikan saat sedang jalan
+                Site s = prepare(0);
+                give("hotbar.0", 64);
+                start(0, 3, true);
+                Vec3d origin = position();
+                for (int i = 0; i < 600 && position().distanceTo(origin) < 2; i++) context.waitTicks(1);
+                context.runOnClient(mc -> module().disable());
+                context.waitTicks(20);
+                Vec3d stopped = position();
+                context.waitTicks(20);
+                boolean key = context.computeOnClient(mc -> mc.options.rightKey.isPressed());
+                report("mati-saat-jalan", !key && position().distanceTo(stopped) < 0.05 && total(s) == 7,
+                    "tombol=" + key + " gerak=" + position().distanceTo(stopped) + " total=" + total(s));
+            }
+
+            { // keluar dunia saat aktif
+                prepare(0);
+                give("hotbar.0", 64);
+                start(0, 3, true);
+                context.waitTicks(45);
+            }
         }
 
         context.waitTicks(20);
-        boolean active = context.computeOnClient(mc -> Modules.get().get(AutoSalib.class).isActive());
-        report("keluar-dunia", !active, "aktif=" + active);
+        boolean stillActive = active();
+        boolean key = context.computeOnClient(mc -> mc.options.rightKey.isPressed());
+        report("keluar-dunia", !stillActive && !key, "aktif=" + stillActive + " tombol=" + key);
 
         if (!failures.isEmpty()) throw new AssertionError("SALIB gagal: " + failures);
     }
 
-    private void move(ClientGameTestContext context, TestSingleplayerContext sp) {
-        sp.getServer().runCommand("execute as @p at @s run tp @s ~12 ~1 ~ 0 0");
-        context.waitTicks(30);
+    private void row(String name, int yaw, int gap, int count) {
+        Site s = prepare(yaw);
+        give("hotbar.0", 64);
+        start(count, gap, true);
+        waitInactive(1200);
+        check(name, s, 3 + gap, count, 7 * count);
+    }
+
+    /** Harus berhenti setelah salib pertama, tanpa bergerak ke bahaya. */
+    private void unsafe(String name, java.util.function.Consumer<Site> hazard) {
+        Site s = prepare(0);
+        hazard.accept(s);
+        context.waitTicks(10);
+        give("hotbar.0", 64);
+        Vec3d before = position();
+        start(0, 3, true);
+        waitInactive(600);
+        double moved = position().distanceTo(before);
+        report(name + "-diam", moved < 0.8, "bergerak=" + moved);
+        check(name, s, 6, 1, 7);
+    }
+
+    private Site prepare(int yaw) {
+        context.runOnClient(mc -> module().disable());
+        command("execute as @p at @s run tp @s ~ -60 ~40 " + yaw + " 0");
+        command("clear @p");
+        context.waitTicks(40);
+        BlockPos feet = context.computeOnClient(mc -> BlockPos.ofFloored(mc.player.getX(), mc.player.getY() + 0.5, mc.player.getZ()));
+        Direction facing = context.computeOnClient(mc -> mc.player.getHorizontalFacing());
+        return new Site(feet, facing, facing.rotateYClockwise());
     }
 
     @SuppressWarnings("unchecked")
-    private void scenario(ClientGameTestContext context, TestSingleplayerContext sp, String name, String ground,
-                          int slot, int count, int height, int arm, int delay, boolean rotate, int expected) {
-        move(context, sp);
-        if ("grass".equals(ground)) {
-            sp.getServer().runCommand("execute at @p run fill ~-4 ~ ~1 ~4 ~ ~5 short_grass");
-        } else if ("smooth_stone_slab".equals(ground)) {
-            // Pemain dan area salib berdiri di atas slab
-            sp.getServer().runCommand("execute at @p run fill ~-4 ~ ~-1 ~4 ~ ~5 smooth_stone_slab");
-            sp.getServer().runCommand("execute as @p at @s run tp @s ~ ~0.6 ~");
-        } else if (ground != null) {
-            sp.getServer().runCommand("execute at @p run fill ~-4 ~-1 ~-1 ~4 ~-1 ~5 " + ground);
-        }
-        sp.getServer().runCommand("clear @p");
-        sp.getServer().runCommand("item replace entity @p hotbar." + slot + " with cobblestone " + count);
-        context.waitTicks(30);
-
+    private void start(int limit, int gap, boolean walk) {
         context.runOnClient(mc -> {
             mc.player.getInventory().setSelectedSlot(0);
-            AutoSalib module = Modules.get().get(AutoSalib.class);
+            AutoSalib module = module();
             ((Setting<Integer>) module.settings.get("tinggi")).set(height);
             ((Setting<Integer>) module.settings.get("lengan")).set(arm);
-            ((Setting<Integer>) module.settings.get("delay")).set(delay);
-            ((Setting<Boolean>) module.settings.get("rotate")).set(rotate);
+            ((Setting<Integer>) module.settings.get("jarak-antar-salib")).set(gap);
+            ((Setting<Integer>) module.settings.get("jumlah-salib")).set(limit);
+            ((Setting<Boolean>) module.settings.get("jalan-otomatis")).set(walk);
+            module.enable();
         });
+    }
 
-        double y = context.computeOnClient(mc -> mc.player.getY());
-        BlockPos pos = context.computeOnClient(mc -> mc.player.getBlockPos());
-        BlockPos feet = BlockPos.ofFloored(pos.getX(), y + 0.5, pos.getZ());
-        BlockPos base = feet.offset(Direction.SOUTH, 2);
+    private AutoSalib module() {
+        return Modules.get().get(AutoSalib.class);
+    }
 
-        context.runOnClient(mc -> Modules.get().get(AutoSalib.class).enable());
-        context.waitTicks(220);
+    private boolean active() {
+        return context.computeOnClient(mc -> module().isActive());
+    }
 
-        List<BlockPos> targets = new ArrayList<>();
-        for (int i = 0; i < height; i++) targets.add(base.up(i));
-        for (int i = 1; i <= arm; i++) {
-            targets.add(base.up(height - 2).offset(Direction.EAST, i));
-            targets.add(base.up(height - 2).offset(Direction.WEST, i));
+    private Vec3d position() {
+        return context.computeOnClient(mc -> new Vec3d(mc.player.getX(), mc.player.getY(), mc.player.getZ()));
+    }
+
+    private void waitInactive(int ticks) {
+        for (int i = 0; i < ticks && active(); i += 5) context.waitTicks(5);
+        context.waitTicks(10);
+    }
+
+    private void command(String command) {
+        sp.getServer().runCommand(command);
+    }
+
+    private void setblock(BlockPos p, String block) {
+        command("setblock " + p.getX() + " " + p.getY() + " " + p.getZ() + " " + block);
+    }
+
+    private void give(String slot, int count) {
+        command("item replace entity @p " + slot + " with cobblestone " + count);
+        context.waitTicks(10);
+    }
+
+    private int count(List<BlockPos> positions) {
+        return sp.getServer().computeOnServer(server -> (int) positions.stream()
+            .filter(p -> server.getOverworld().getBlockState(p).isOf(Blocks.COBBLESTONE)).count());
+    }
+
+    /** Semua cobblestone di sekitar deretan, untuk mendeteksi balok salah tempat. */
+    private int total(Site s) {
+        BlockPos a = s.base().offset(s.right(), -6).offset(s.facing(), -8).down(2);
+        BlockPos b = s.base().offset(s.right(), 30).offset(s.facing(), 6).up(9);
+        List<BlockPos> all = new ArrayList<>();
+        BlockPos.stream(a, b).forEach(p -> all.add(p.toImmutable()));
+        return count(all);
+    }
+
+    private void check(String name, Site s, int step, int crosses, int expected) {
+        List<BlockPos> shape = new ArrayList<>();
+        for (int c = 0; c < crosses; c++) {
+            BlockPos base = s.base().offset(s.right(), step * c);
+            for (int i = 0; i < height; i++) shape.add(base.up(i));
+            for (int i = 1; i <= arm; i++) {
+                shape.add(base.up(height - 2).offset(s.right(), i));
+                shape.add(base.up(height - 2).offset(s.right(), -i));
+            }
         }
-
-        int inShape = sp.getServer().computeOnServer(server -> (int) targets.stream()
-            .filter(p -> server.getOverworld().getBlockState(p).isOf(Blocks.COBBLESTONE)).count());
-        int total = sp.getServer().computeOnServer(server -> (int) BlockPos.stream(base.add(-5, -2, -5), base.add(5, 9, 5))
-            .filter(p -> server.getOverworld().getBlockState(p).isOf(Blocks.COBBLESTONE)).count());
-        boolean active = context.computeOnClient(mc -> Modules.get().get(AutoSalib.class).isActive());
-
-        context.takeScreenshot(name);
-        report(name, inShape == expected && total == expected && !active,
-            "y=" + y + " di-bentuk=" + inShape + " total=" + total + " harap=" + expected + " aktif=" + active);
-        context.runOnClient(mc -> Modules.get().get(AutoSalib.class).disable());
+        int inShape = count(shape);
+        int total = total(s);
+        boolean on = active();
+        report(name, inShape == expected && total == expected && !on,
+            "hadap=" + s.facing() + " di-bentuk=" + inShape + " total=" + total + " harap=" + expected + " aktif=" + on);
     }
 
     private void report(String name, boolean ok, String detail) {

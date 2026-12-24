@@ -1,3 +1,3 @@
-# Auto Salib
+# Auto Cross Meteor Client Addon
 
-Addon Meteor Client (Minecraft 1.21.11) untuk membuat salib dari cobblestone.
+For Minecraft 1.21.11
