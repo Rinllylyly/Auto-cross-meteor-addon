@@ -10,6 +10,11 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 
+import javax.management.ObjectName;
+import java.lang.management.ManagementFactory;
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -34,6 +39,7 @@ public class SalibGameTest implements FabricClientGameTest {
             mc.options.getSimulationDistance().setValue(5);
         });
 
+        WeakReference<Object> oldWorld;
         try (TestSingleplayerContext world = context.worldBuilder().create()) {
             sp = world;
             sp.getClientWorld().waitForChunksRender();
@@ -134,11 +140,15 @@ public class SalibGameTest implements FabricClientGameTest {
                     "tombol=" + key + " gerak=" + position().distanceTo(stopped) + " total=" + total(s));
             }
 
+            soak();
+            toggles();
+
             { // keluar dunia saat aktif
                 prepare(0);
                 give("hotbar.0", 64);
                 start(0, 3, true);
                 context.waitTicks(45);
+                oldWorld = context.computeOnClient(mc -> new WeakReference<Object>(mc.world));
             }
         }
 
@@ -146,8 +156,120 @@ public class SalibGameTest implements FabricClientGameTest {
         boolean stillActive = active();
         boolean key = context.computeOnClient(mc -> mc.options.rightKey.isPressed());
         report("keluar-dunia", !stillActive && !key, "aktif=" + stillActive + " tombol=" + key);
+        afterLeave(oldWorld);
 
         if (!failures.isEmpty()) throw new AssertionError("SALIB gagal: " + failures);
+    }
+
+    /** Jumlah objek yang masih hidup setelah garbage collection. */
+    private record Memory(long own, long targets, long lambdas, long colors, long worlds, long heapMb) {}
+
+    private static Memory memory() {
+        try {
+            String text = (String) ManagementFactory.getPlatformMBeanServer().invoke(
+                new ObjectName("com.sun.management:type=DiagnosticCommand"), "gcClassHistogram",
+                new Object[] { new String[0] }, new String[] { String[].class.getName() });
+            long own = 0, targets = 0, lambdas = 0, colors = 0, worlds = 0;
+            for (String line : text.split("\n")) {
+                String[] part = line.trim().split("\\s+");
+                if (part.length < 4 || !part[0].endsWith(":")) continue;
+                long n = Long.parseLong(part[1]);
+                String name = part[3];
+                if (name.startsWith("com.example.salib.") && !name.contains("SalibGameTest")) own += n;
+                if (name.equals("com.example.salib.AutoSalib$Target")) targets += n;
+                if (name.startsWith("com.example.salib.AutoSalib$$Lambda")) lambdas += n;
+                if (name.equals("meteordevelopment.meteorclient.utils.render.color.SettingColor")) colors += n;
+                if (name.equals("net.minecraft.client.world.ClientWorld")) worlds += n;
+            }
+            long heap = ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed() >> 20;
+            return new Memory(own, targets, lambdas, colors, worlds, heap);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private int built() {
+        return context.computeOnClient(mc -> {
+            try {
+                Field field = AutoSalib.class.getDeclaredField("built");
+                field.setAccessible(true);
+                return field.getInt(module());
+            } catch (ReflectiveOperationException e) {
+                throw new RuntimeException(e);
+            }
+        });
+    }
+
+    @SuppressWarnings("unchecked")
+    private void delay(int ticks) {
+        context.runOnClient(mc -> ((Setting<Integer>) module().settings.get("delay")).set(ticks));
+    }
+
+    private void waitBuilt(int crosses) {
+        for (int i = 0; i < 4000 && built() < crosses && active(); i += 10) context.waitTicks(10);
+    }
+
+    private void soak() {
+        prepare(0);
+        give("hotbar.0", 64);
+        for (int i = 0; i < 5; i++) give("inventory." + i, 64);
+        delay(1);
+        start(40, 3, true);
+        waitBuilt(5);
+        Memory early = memory();
+        waitBuilt(35);
+        Memory late = memory();
+        waitInactive(2000);
+        int done = built();
+        delay(4);
+        report("soak-40-salib", done == 40 && late.own() <= early.own() + 10 && late.colors() <= early.colors() + 5,
+            "dibuat=" + done + " setelah5=" + early + " setelah35=" + late);
+    }
+
+    private void toggles() {
+        prepare(0);
+        give("hotbar.0", 64);
+        cycle(1);
+        Memory before = memory();
+        cycle(50);
+        Memory after = memory();
+        report("nyala-mati-50x", after.own() <= before.own() + 10 && after.colors() <= before.colors() + 5,
+            "sebelum=" + before + " sesudah=" + after);
+    }
+
+    private void cycle(int times) {
+        for (int i = 0; i < times; i++) {
+            start(0, 3, true);
+            context.waitTicks(3);
+            context.runOnClient(mc -> module().disable());
+            context.waitTicks(1);
+        }
+    }
+
+    private void afterLeave(WeakReference<Object> oldWorld) {
+        List<String> held = context.computeOnClient(mc -> {
+            List<String> names = new ArrayList<>();
+            for (Field field : AutoSalib.class.getDeclaredFields()) {
+                if (Modifier.isStatic(field.getModifiers())) continue;
+                try {
+                    field.setAccessible(true);
+                    Object value = field.get(module());
+                    if (value instanceof net.minecraft.world.World || value instanceof net.minecraft.entity.Entity) {
+                        names.add(field.getName());
+                    }
+                } catch (ReflectiveOperationException e) {
+                    throw new RuntimeException(e);
+                }
+            }
+            return names;
+        });
+        Memory m = memory();
+        for (int i = 0; i < 5 && oldWorld.get() != null; i++) {
+            context.waitTicks(20);
+            m = memory();
+        }
+        report("modul-tidak-menahan-dunia", held.isEmpty(), "field=" + held);
+        report("dunia-lama-dibersihkan", oldWorld.get() == null, "masihAda=" + (oldWorld.get() != null) + " " + m);
     }
 
     private void row(String name, int yaw, int gap, int count) {
