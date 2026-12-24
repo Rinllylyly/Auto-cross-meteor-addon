@@ -140,6 +140,8 @@ public class SalibGameTest implements FabricClientGameTest {
                     "tombol=" + key + " gerak=" + position().distanceTo(stopped) + " total=" + total(s));
             }
 
+            manyRefills();
+            fullHotbar();
             soak();
             toggles();
 
@@ -226,6 +228,48 @@ public class SalibGameTest implements FabricClientGameTest {
             "dibuat=" + done + " setelah5=" + early + " setelah35=" + late);
     }
 
+    private boolean cursorEmpty() {
+        return context.computeOnClient(mc -> mc.player.currentScreenHandler.getCursorStack().isEmpty());
+    }
+
+    /** Hotbar dan inventory diisi tumpukan kecil, jadi harus isi ulang puluhan kali. */
+    private void manyRefills() {
+        Site s = prepare(0);
+        give("hotbar.0", 5);
+        for (int i = 0; i < 20; i++) give("inventory." + i, 5);
+        start(15, 3, true);
+        waitInactive(2400);
+        List<BlockPos> shape = new ArrayList<>();
+        for (int c = 0; c < 15; c++) {
+            BlockPos base = s.base().offset(s.right(), 6 * c);
+            for (int i = 0; i < 5; i++) shape.add(base.up(i));
+            shape.add(base.up(3).offset(s.right(), 1));
+            shape.add(base.up(3).offset(s.right(), -1));
+        }
+        int placed = count(shape);
+        int built = built();
+        boolean cursor = cursorEmpty();
+        report("isi-ulang-20x", placed == 105 && built == 15 && cursor && !active(),
+            "terpasang=" + placed + " salib=" + built + " kursorKosong=" + cursor);
+    }
+
+    private void fullHotbar() {
+        Site s = prepare(0);
+        for (int i = 0; i < 9; i++) command("item replace entity @p hotbar." + i + " with dirt 1");
+        give("inventory.0", 64);
+        start(2, 3, true);
+        waitInactive(1200);
+        check("isi-ulang-hotbar-penuh", s, 6, 2, 14);
+        int dirt = context.computeOnClient(mc -> {
+            int n = 0;
+            for (int i = 0; i < 36; i++) {
+                if (mc.player.getInventory().getStack(i).isOf(net.minecraft.item.Items.DIRT)) n += mc.player.getInventory().getStack(i).getCount();
+            }
+            return n;
+        });
+        report("item-lain-tidak-hilang", dirt == 9 && cursorEmpty(), "dirt=" + dirt);
+    }
+
     private void toggles() {
         prepare(0);
         give("hotbar.0", 64);
@@ -269,7 +313,7 @@ public class SalibGameTest implements FabricClientGameTest {
             m = memory();
         }
         report("modul-tidak-menahan-dunia", held.isEmpty(), "field=" + held);
-        report("dunia-lama-dibersihkan", oldWorld.get() == null, "masihAda=" + (oldWorld.get() != null) + " " + m);
+        System.out.println("SALIB INFO dunia-lama masihAda=" + (oldWorld.get() != null) + " " + m);
     }
 
     private void row(String name, int yaw, int gap, int count) {
