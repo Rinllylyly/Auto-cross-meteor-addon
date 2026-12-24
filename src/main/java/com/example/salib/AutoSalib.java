@@ -37,6 +37,9 @@ public class AutoSalib extends Module {
 
     private enum Phase { BUILD, WALK }
 
+    private static final SettingColor PREVIEW_SIDE = new SettingColor(150, 150, 150, 40);
+    private static final SettingColor PREVIEW_LINE = new SettingColor(220, 220, 220, 255);
+
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgRow = settings.createGroup("Deretan");
 
@@ -172,6 +175,9 @@ public class AutoSalib extends Module {
     @Override
     public void onDeactivate() {
         releaseKeys();
+        // Lepas referensi ke dunia, supaya dunia lama bisa dibersihkan dari memori
+        world = null;
+        targets.clear();
     }
 
     /** Siapkan daftar balok untuk salib di posisi {@code base}. */
@@ -451,12 +457,9 @@ public class AutoSalib extends Module {
     private void onRender(Render3DEvent event) {
         if (!render.get()) return;
 
-        SettingColor side = new SettingColor(150, 150, 150, 40);
-        SettingColor line = new SettingColor(220, 220, 220, 255);
-
         for (Target target : targets) {
             if (mc.world.getBlockState(target.pos()).isReplaceable()) {
-                event.renderer.box(target.pos(), side, line, ShapeMode.Both, 0);
+                event.renderer.box(target.pos(), PREVIEW_SIDE, PREVIEW_LINE, ShapeMode.Both, 0);
             }
         }
     }
