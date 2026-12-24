@@ -142,6 +142,7 @@ public class AutoSalib extends Module {
     private int stuckTicks;
     private boolean pressing;
     private boolean waitingForCobble;
+    private int emptyTicks;
 
     public AutoSalib() {
         super(Categories.World, "auto-salib", "Membuat deretan salib dari cobblestone secara otomatis.");
@@ -160,6 +161,7 @@ public class AutoSalib extends Module {
         built = 0;
         pressing = false;
         waitingForCobble = false;
+        emptyTicks = 0;
 
         BlockPos feet = BlockPos.ofFloored(mc.player.getX(), mc.player.getY() + 0.5, mc.player.getZ());
         base = feet.offset(facing, standDistance);
@@ -256,6 +258,7 @@ public class AutoSalib extends Module {
             return;
         }
         waitingForCobble = false;
+        emptyTicks = 0;
 
         // Berhenti kalau lama tidak ada kemajuan (ditolak server, terlalu jauh, terhalang)
         if (remaining.size() < lastRemaining) {
@@ -282,14 +285,17 @@ public class AutoSalib extends Module {
 
     /** Ambil cobblestone dari inventory. Kalau benar-benar habis, tunggu tanpa mematikan modul. */
     private void waitForCobble() {
+        // Jeda dulu, supaya server selesai memperbarui inventory setelah balok terakhir dipasang
+        if (++emptyTicks < 10) return;
+        emptyTicks = 0;
+
         FindItemResult stored = InvUtils.find(Items.COBBLESTONE);
 
         if (stored.found()) {
-            if (!mc.player.currentScreenHandler.getCursorStack().isEmpty()) return;
-
             FindItemResult empty = InvUtils.find(ItemStack::isEmpty, 0, 8);
             int slot = empty.found() ? empty.slot() : mc.player.getInventory().getSelectedSlot();
-            InvUtils.move().from(stored.slot()).toHotbar(slot);
+            // Tukar langsung tanpa lewat kursor, jadi tumpukan tidak bisa tersangkut di kursor
+            InvUtils.quickSwap().fromId(slot).to(stored.slot());
         } else if (!waitingForCobble) {
             waitingForCobble = true;
             warning("Cobblestone habis. Ambil lagi untuk lanjut, atau matikan auto-salib.");
